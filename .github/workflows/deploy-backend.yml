@@ -1,0 +1,95 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+env:
+  PROJECT_ID: meteoforecast
+  GAR_LOCATION: europe-west3
+  SERVICE: floodnowcast-backend
+  REPOSITORY: flashnet-repo
+  IMAGE_NAME: floodnowcast-backend
+  CONTEXT_DIR: backend
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.CONTEXT_DIR }}/go.mod
+          cache-dependency-path: ${{ env.CONTEXT_DIR }}/go.sum
+
+      - name: Run Go Tests
+        working-directory: ${{ env.CONTEXT_DIR }}
+        run: go test -race ./...
+
+      - name: Google Auth
+        id: auth
+        uses: 'google-github-actions/auth@v2'
+        with:
+          credentials_json: '${{ secrets.GCP_CREDENTIALS }}'
+
+      - name: 'Set up Cloud SDK'
+        uses: 'google-github-actions/setup-gcloud@v2'
+
+      - name: 'Docker Auth'
+        run: 'gcloud auth configure-docker ${{ env.GAR_LOCATION }}-docker.pkg.dev --quiet'
+
+      - name: Get Short Git SHA
+        id: git-sha
+        run: echo "SHORT_SHA=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: 'Build and Push Container Image'
+        run: |
+          docker build \
+            -f ${{ env.CONTEXT_DIR }}/Dockerfile \
+            --tag ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ steps.git-sha.outputs.SHORT_SHA }} \
+            --tag ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.IMAGE_NAME }}:latest \
+            ${{ env.CONTEXT_DIR }}
+
+          docker push ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ steps.git-sha.outputs.SHORT_SHA }}
+          docker push ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.IMAGE_NAME }}:latest
+
+      - name: 'Deploy to Cloud Run'
+        run: |
+          # Use an env-vars-file so values with commas (e.g. ALLOWED_ORIGINS)
+          # are passed verbatim without breaking --set-env-vars.
+          # NOTE: PORT is injected automatically by Cloud Run — do not set it here.
+          cat > /tmp/env.yaml <<'EOF'
+          HOST: "0.0.0.0"
+          FLOOD_REF_BUCKET: "generalinfos"
+          FLOOD_REF_PREFIX: "floodnowcasting/reference"
+          FLOOD_LIVE_BUCKET: "inference_result_meteolibre_forecast"
+          FLOOD_LIVE_PREFIX: "last_available"
+          FLOOD_LIVE_TTL_SEC: "60"
+          FLOOD_VIGICRUES_TTL_SEC: "120"
+          ALLOWED_ORIGINS: "*"
+          EOF
+
+          gcloud run deploy ${{ env.SERVICE }} \
+            --image ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ steps.git-sha.outputs.SHORT_SHA }} \
+            --region ${{ env.GAR_LOCATION }} \
+            --project ${{ env.PROJECT_ID }} \
+            --platform managed \
+            --allow-unauthenticated \
+            --memory 512Mi \
+            --cpu 1 \
+            --min-instances 0 \
+            --max-instances 3 \
+            --timeout 300 \
+            --env-vars-file /tmp/env.yaml
