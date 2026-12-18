@@ -59,14 +59,16 @@ func (s *GCSStore) ReadObject(ctx context.Context, bucket, object string) ([]byt
 }
 
 type summaryMeta struct {
-	ObsLatestTS     *string `json:"obs_latest_ts"`
-	ForecastRunTime *string `json:"forecast_run_time"`
+	ObsLatestTS      *string `json:"obs_latest_ts"`
+	ForecastRunTime  *string `json:"forecast_run_time"`
+	ForecastHorizonH *int    `json:"forecast_horizon_h,omitempty"`
 }
 
 type liveData struct {
 	fetchedAt        time.Time
 	obsLatestTS      *string
 	forecastRunTime  *string
+	forecastHorizonH *int
 	summaryGzip      []byte
 	basinsByLevel    map[int][]BasinMetric
 	defaultLevelGzip map[int][]byte
@@ -268,7 +270,7 @@ func (s *FloodService) getLiveData(ctx context.Context) (*liveData, error) {
 
 		defaultLevelGzip := make(map[int][]byte, 3)
 		for _, lvl := range []int{7, 8, 9} {
-			payload, err := encodeBasinsResponseGzip(lvl, meta.ObsLatestTS, meta.ForecastRunTime, basinsByLevel[lvl], 0)
+			payload, err := encodeBasinsResponseGzip(lvl, meta.ObsLatestTS, meta.ForecastRunTime, meta.ForecastHorizonH, basinsByLevel[lvl], 0)
 			if err != nil {
 				return nil, fmt.Errorf("pre-encode level %d: %w", lvl, err)
 			}
@@ -279,6 +281,7 @@ func (s *FloodService) getLiveData(ctx context.Context) (*liveData, error) {
 			fetchedAt:        s.now(),
 			obsLatestTS:      meta.ObsLatestTS,
 			forecastRunTime:  meta.ForecastRunTime,
+			forecastHorizonH: meta.ForecastHorizonH,
 			summaryGzip:      summaryGzip,
 			basinsByLevel:    basinsByLevel,
 			defaultLevelGzip: defaultLevelGzip,
@@ -302,7 +305,7 @@ func (s *FloodService) getLiveData(ctx context.Context) (*liveData, error) {
 	return res.(*liveData), nil
 }
 
-func encodeBasinsResponseGzip(level int, obsLatestTS, forecastRunTime *string, rows []BasinMetric, minRatio float64) ([]byte, error) {
+func encodeBasinsResponseGzip(level int, obsLatestTS, forecastRunTime *string, forecastHorizonH *int, rows []BasinMetric, minRatio float64) ([]byte, error) {
 	byID := make(map[string]BasinMetric, len(rows))
 	for _, r := range rows {
 		if minRatio > 0 {
@@ -314,11 +317,12 @@ func encodeBasinsResponseGzip(level int, obsLatestTS, forecastRunTime *string, r
 	}
 
 	resp := BasinsResponse{
-		Level:           level,
-		Count:           len(byID),
-		ObsLatestTS:     obsLatestTS,
-		ForecastRunTime: forecastRunTime,
-		Basins:          byID,
+		Level:            level,
+		Count:            len(byID),
+		ObsLatestTS:      obsLatestTS,
+		ForecastRunTime:  forecastRunTime,
+		ForecastHorizonH: forecastHorizonH,
+		Basins:           byID,
 	}
 
 	raw, err := json.Marshal(resp)
@@ -347,7 +351,7 @@ func (s *FloodService) GetLiveBasinsGzip(ctx context.Context, level int, minRati
 	if minRatio <= 0 {
 		return live.defaultLevelGzip[level], nil
 	}
-	return encodeBasinsResponseGzip(level, live.obsLatestTS, live.forecastRunTime, live.basinsByLevel[level], minRatio)
+	return encodeBasinsResponseGzip(level, live.obsLatestTS, live.forecastRunTime, live.forecastHorizonH, live.basinsByLevel[level], minRatio)
 }
 
 func (s *FloodService) GetVigicruesGzip(ctx context.Context) ([]byte, error) {

@@ -17,11 +17,14 @@ type parquetBasinRow struct {
 	EstReturnPeriodY *float32 `parquet:"est_return_period_y,optional"`
 	Obs1hMM          *float32 `parquet:"obs_1h_mm,optional"`
 	Obs3hMM          *float32 `parquet:"obs_3h_mm,optional"`
+	Obs6hMM          *float32 `parquet:"obs_6h_mm,optional"`
 	Obs12hMM         *float32 `parquet:"obs_12h_mm,optional"`
 	Fc1hMM           *float32 `parquet:"fc_1h_mm,optional"`
 	Fc3hMM           *float32 `parquet:"fc_3h_mm,optional"`
+	Fc6hMM           *float32 `parquet:"fc_6h_mm,optional"`
 	Peak1hMM         *float32 `parquet:"peak_1h_mm,optional"`
 	Peak3hMM         *float32 `parquet:"peak_3h_mm,optional"`
+	Peak6hMM         *float32 `parquet:"peak_6h_mm,optional"`
 	Total6hMM        *float32 `parquet:"total_6h_mm,optional"`
 	Total12hMM       *float32 `parquet:"total_12h_mm,optional"`
 	RL10Areal1h      *float32 `parquet:"rl10_areal_1h,optional"`
@@ -43,11 +46,14 @@ type BasinMetric struct {
 	EstReturnPeriodY *float32 `json:"est_return_period_y"`
 	Obs1hMM          *float32 `json:"obs_1h_mm"`
 	Obs3hMM          *float32 `json:"obs_3h_mm"`
+	Obs6hMM          *float32 `json:"obs_6h_mm"`
 	Obs12hMM         *float32 `json:"obs_12h_mm"`
 	Fc1hMM           *float32 `json:"fc_1h_mm"`
 	Fc3hMM           *float32 `json:"fc_3h_mm"`
+	Fc6hMM           *float32 `json:"fc_6h_mm"`
 	Peak1hMM         *float32 `json:"peak_1h_mm"`
 	Peak3hMM         *float32 `json:"peak_3h_mm"`
+	Peak6hMM         *float32 `json:"peak_6h_mm"`
 	Total6hMM        *float32 `json:"total_6h_mm"`
 	Total12hMM       *float32 `json:"total_12h_mm"`
 	RL10Areal1h      *float32 `json:"rl10_areal_1h"`
@@ -63,11 +69,12 @@ type BasinMetric struct {
 }
 
 type BasinsResponse struct {
-	Level           int                    `json:"level"`
-	Count           int                    `json:"count"`
-	ObsLatestTS     *string                `json:"obs_latest_ts"`
-	ForecastRunTime *string                `json:"forecast_run_time"`
-	Basins          map[string]BasinMetric `json:"basins"`
+	Level            int                    `json:"level"`
+	Count            int                    `json:"count"`
+	ObsLatestTS      *string                `json:"obs_latest_ts"`
+	ForecastRunTime  *string                `json:"forecast_run_time"`
+	ForecastHorizonH *int                   `json:"forecast_horizon_h,omitempty"`
+	Basins           map[string]BasinMetric `json:"basins"`
 }
 
 func cleanFloat32(v *float32) *float32 {
@@ -121,11 +128,14 @@ func parseBasinsParquet(raw []byte) (map[int][]BasinMetric, error) {
 				EstReturnPeriodY: cleanFloat32(r.EstReturnPeriodY),
 				Obs1hMM:          cleanFloat32(r.Obs1hMM),
 				Obs3hMM:          cleanFloat32(r.Obs3hMM),
+				Obs6hMM:          cleanFloat32(r.Obs6hMM),
 				Obs12hMM:         cleanFloat32(r.Obs12hMM),
 				Fc1hMM:           cleanFloat32(r.Fc1hMM),
 				Fc3hMM:           cleanFloat32(r.Fc3hMM),
+				Fc6hMM:           cleanFloat32(r.Fc6hMM),
 				Peak1hMM:         cleanFloat32(r.Peak1hMM),
 				Peak3hMM:         cleanFloat32(r.Peak3hMM),
+				Peak6hMM:         cleanFloat32(r.Peak6hMM),
 				Total6hMM:        cleanFloat32(r.Total6hMM),
 				Total12hMM:       cleanFloat32(r.Total12hMM),
 				RL10Areal1h:      cleanFloat32(r.RL10Areal1h),

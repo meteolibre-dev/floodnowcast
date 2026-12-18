@@ -321,7 +321,7 @@
       <div class="header-top">
         <div class="title">🌊 FloodNowcast Europe <span class="badge-live">Live</span></div>
       </div>
-      <div class="subtitle">FlashNet (0–3h) + Radar OPERA (−3h) × HydroSHEDS × Poschlod IDF</div>
+      <div class="subtitle">FlashNet (0–6h) + Radar OPERA (−12h) × HydroSHEDS × Poschlod IDF</div>
       <div class="meta-row">
         <span class="meta-pill" id="meta-obs">Obs: —</span>
         <span class="meta-pill" id="meta-fc">Run: —</span>
@@ -340,9 +340,10 @@
       <div class="control-group">
         <label>Variable affichée</label>
         <div class="btn-group two" id="metric-btns">
-          <button class="seg active" data-metric="max_ratio">Indice Gradex (IDF)</button>
-          <button class="seg" data-metric="total_12h_mm">Total 12h (9h+FN)</button>
-          <button class="seg" data-metric="total_6h_mm">Total 6h (3h+FN)</button>
+          <button class="seg active" data-metric="max_ratio" style="grid-column: span 2;">Indice Gradex (IDF)</button>
+          <button class="seg" data-metric="total_12h_mm">Pic 12h (Obs+FN)</button>
+          <button class="seg" data-metric="total_6h_mm">Pic 6h (Obs+FN)</button>
+          <button class="seg" data-metric="fc_6h_mm">FlashNet +6h (mm)</button>
           <button class="seg" data-metric="fc_3h_mm">FlashNet +3h (mm)</button>
         </div>
       </div>
@@ -432,8 +433,9 @@
         `;
       } else {
         const titles = {
-          total_12h_mm: "Cumul 12h (9h Obs + 3h FlashNet)",
-          total_6h_mm: "Cumul 6h (3h Obs + 3h FlashNet)",
+          total_12h_mm: "Pic glissant 12h (Obs + 6h FlashNet)",
+          total_6h_mm: "Pic glissant 6h (Obs + 6h FlashNet)",
+          fc_6h_mm: "Prévision FlashNet +6h (mm)",
           fc_3h_mm: "Prévision FlashNet +3h (mm)"
         };
         el.innerHTML = `
@@ -556,15 +558,20 @@
       }
 
       const fmt1 = (v) => (v == null ? "0.0" : Number(v).toFixed(1));
-      listEl.innerHTML = active.slice(0, 80).map((b) => `
+      listEl.innerHTML = active.slice(0, 80).map((b) => {
+        const fcLabel = b.fc_6h_mm != null
+          ? `+6h FN: ${fmt1(b.fc_6h_mm)} mm`
+          : `+3h FN: ${fmt1(b.fc_3h_mm)} mm`;
+        return `
         <div class="basin-item" onclick='focusBasin(${JSON.stringify(b)})'>
           <div>
             <div class="basin-id">HYBAS ${b.hybas_id}</div>
-            <div class="basin-sub">${Math.round(b.sub_area_km2)} km² · 6h: <b>${fmt1(b.total_6h_mm)} mm</b> · +3h FN: ${fmt1(b.fc_3h_mm)} mm</div>
+            <div class="basin-sub">${Math.round(b.sub_area_km2)} km² · 6h: <b>${fmt1(b.total_6h_mm)} mm</b> · ${fcLabel}</div>
           </div>
           <span class="ratio-pill ratio-${b.alert_level}">${Number(b.max_ratio).toFixed(2)}×</span>
         </div>
-      `).join("");
+      `;
+      }).join("");
     }
 
     window.focusBasin = function (b) {
@@ -581,9 +588,9 @@
       document.getElementById("d-sub").textContent =
         `Level ${currentLevel} · ${Math.round(area)} km² · tc ${fmt1(b.response_time_h)}h · ~${Math.round(b.est_return_period_y || 0)} ans (${Number(b.max_ratio).toFixed(2)}×)`;
       document.getElementById("d-grid").innerHTML = `
-        <div class="d-cell"><div class="d-lbl">Obs 1h / 3h / 12h</div><div class="d-val">${fmt1(b.obs_1h_mm)} / ${fmt1(b.obs_3h_mm)} / ${fmt1(b.obs_12h_mm)} mm</div></div>
-        <div class="d-cell"><div class="d-lbl">FlashNet +1h / +3h</div><div class="d-val">${fmt1(b.fc_1h_mm)} / ${fmt1(b.fc_3h_mm)} mm</div></div>
-        <div class="d-cell"><div class="d-lbl">Total 6h / Total 12h</div><div class="d-val">${fmt1(b.total_6h_mm)} / ${fmt1(b.total_12h_mm)} mm</div></div>
+        <div class="d-cell"><div class="d-lbl">Obs 1h / 3h / 6h / 12h</div><div class="d-val">${fmt1(b.obs_1h_mm)} / ${fmt1(b.obs_3h_mm)} / ${b.obs_6h_mm != null ? fmt1(b.obs_6h_mm) : "—"} / ${fmt1(b.obs_12h_mm)} mm</div></div>
+        <div class="d-cell"><div class="d-lbl">FlashNet +1h / +3h / +6h</div><div class="d-val">${fmt1(b.fc_1h_mm)} / ${fmt1(b.fc_3h_mm)} / ${b.fc_6h_mm != null ? fmt1(b.fc_6h_mm) : "—"} mm</div></div>
+        <div class="d-cell"><div class="d-lbl">Pic 6h / Pic 12h</div><div class="d-val">${fmt1(b.total_6h_mm)} / ${fmt1(b.total_12h_mm)} mm</div></div>
         <div class="d-cell"><div class="d-lbl">Pic 1h / Pic 3h</div><div class="d-val">${fmt1(b.peak_1h_mm)} / ${fmt1(b.peak_3h_mm)} mm</div></div>
         <div class="d-cell"><div class="d-lbl">Seuil IDF 3h / 6h</div><div class="d-val">${fmt1(b.rl10_areal_3h)} / ${fmt1(b.rl10_areal_6h)} mm</div></div>
         <div class="d-cell"><div class="d-lbl">Seuil IDF 12h</div><div class="d-val">${fmt1(b.rl10_areal_12h)} mm</div></div>

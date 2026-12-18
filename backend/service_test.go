@@ -47,13 +47,16 @@ func buildTestParquet(t *testing.T) []byte {
 			EstReturnPeriodY: f32Ptr(45.0),
 			Obs1hMM:          f32Ptr(5.2),
 			Obs3hMM:          f32Ptr(14.1),
+			Obs6hMM:          f32Ptr(21.4),
 			Obs12hMM:         f32Ptr(28.0),
 			Fc1hMM:           f32Ptr(8.0),
 			Fc3hMM:           f32Ptr(20.5),
+			Fc6hMM:           f32Ptr(38.2),
 			Peak1hMM:         f32Ptr(10.0),
 			Peak3hMM:         f32Ptr(25.0),
-			Total6hMM:        f32Ptr(34.6),
-			Total12hMM:       f32Ptr(48.5),
+			Peak6hMM:         f32Ptr(41.8),
+			Total6hMM:        f32Ptr(41.8),
+			Total12hMM:       f32Ptr(59.6),
 			RL10Areal1h:      f32Ptr(nan), // Verify NaN becomes JSON null
 			RL10Areal3h:      f32Ptr(22.5),
 			RL10Areal6h:      f32Ptr(30.0),
@@ -92,7 +95,7 @@ func buildTestParquet(t *testing.T) []byte {
 
 func TestHandlersEndToEnd(t *testing.T) {
 	pqBytes := buildTestParquet(t)
-	summaryJSON := `{"obs_latest_ts":"202612071500","forecast_run_time":"2026-12-07_15-00_europe","counts":{"lev08":{"total":2,"yellow_1":0,"orange_2":1,"red_3":0}}}`
+	summaryJSON := `{"obs_latest_ts":"202612071500","forecast_run_time":"2026-12-07_15-00_europe","forecast_horizon_h":6,"counts":{"lev08":{"total":2,"yellow_1":0,"orange_2":1,"red_3":0}}}`
 	geomJSON := `{"type":"FeatureCollection","features":[]}`
 	vigiJSON := `{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"NivInfViCr":2}}]}`
 
@@ -199,12 +202,24 @@ func TestHandlersEndToEnd(t *testing.T) {
 	if payload.Level != 8 || payload.Count != 2 {
 		t.Fatalf("expected level=8 count=2, got level=%d count=%d", payload.Level, payload.Count)
 	}
+	if payload.ForecastHorizonH == nil || *payload.ForecastHorizonH != 6 {
+		t.Fatalf("expected forecast_horizon_h=6, got %v", payload.ForecastHorizonH)
+	}
 	b1, ok := payload.Basins["2080001770"]
 	if !ok {
 		t.Fatalf("missing basin 2080001770")
 	}
 	if b1.RL10Areal1h != nil {
 		t.Fatalf("expected NaN rl10_areal_1h to serialize as null, got %v", *b1.RL10Areal1h)
+	}
+	if b1.Obs6hMM == nil || math.Abs(float64(*b1.Obs6hMM)-21.4) > 1e-4 {
+		t.Fatalf("unexpected obs_6h_mm: %v", b1.Obs6hMM)
+	}
+	if b1.Fc6hMM == nil || math.Abs(float64(*b1.Fc6hMM)-38.2) > 1e-4 {
+		t.Fatalf("unexpected fc_6h_mm: %v", b1.Fc6hMM)
+	}
+	if b1.Peak6hMM == nil || math.Abs(float64(*b1.Peak6hMM)-41.8) > 1e-4 {
+		t.Fatalf("unexpected peak_6h_mm: %v", b1.Peak6hMM)
 	}
 	if b1.MaxRatio == nil || math.Abs(float64(*b1.MaxRatio)-1.30) > 1e-4 {
 		t.Fatalf("unexpected max_ratio: %v", b1.MaxRatio)
@@ -268,7 +283,7 @@ func TestParseRealSnapshotParquetIfPresent(t *testing.T) {
 
 	// Verify pre-encoding to JSON + gzip succeeds with zero NaN errors across all 28,869 rows.
 	for _, lvl := range []int{7, 8, 9} {
-		gz, err := encodeBasinsResponseGzip(lvl, nil, nil, byLevel[lvl], 0)
+		gz, err := encodeBasinsResponseGzip(lvl, nil, nil, nil, byLevel[lvl], 0)
 		if err != nil {
 			t.Fatalf("encode level %d failed: %v", lvl, err)
 		}
@@ -276,5 +291,46 @@ func TestParseRealSnapshotParquetIfPresent(t *testing.T) {
 			t.Fatalf("empty gzipped payload for level %d", lvl)
 		}
 		t.Logf("level %d: %d basins -> %d bytes gzipped JSON", lvl, len(byLevel[lvl]), len(gz))
+	}
+}
+
+func TestParseLegacy3hParquetCompatibility(t *testing.T) {
+	type legacyRow struct {
+		Level     int8     `parquet:"level"`
+		HybasID   int64    `parquet:"hybas_id"`
+		Fc1hMM    *float32 `parquet:"fc_1h_mm,optional"`
+		Fc3hMM    *float32 `parquet:"fc_3h_mm,optional"`
+		Total6hMM *float32 `parquet:"total_6h_mm,optional"`
+		MaxRatio  *float32 `parquet:"max_ratio,optional"`
+	}
+	var buf bytes.Buffer
+	w := parquet.NewGenericWriter[legacyRow](&buf)
+	if _, err := w.Write([]legacyRow{{
+		Level:     8,
+		HybasID:   2080001111,
+		Fc1hMM:    f32Ptr(3.5),
+		Fc3hMM:    f32Ptr(9.0),
+		Total6hMM: f32Ptr(12.5),
+		MaxRatio:  f32Ptr(0.55),
+	}}); err != nil {
+		t.Fatalf("write legacy parquet: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close legacy parquet: %v", err)
+	}
+
+	byLevel, err := parseBasinsParquet(buf.Bytes())
+	if err != nil {
+		t.Fatalf("parseBasinsParquet failed on legacy 3h parquet: %v", err)
+	}
+	if len(byLevel[8]) != 1 {
+		t.Fatalf("expected 1 basin at level 8, got %d", len(byLevel[8]))
+	}
+	got := byLevel[8][0]
+	if got.Fc3hMM == nil || math.Abs(float64(*got.Fc3hMM)-9.0) > 1e-4 {
+		t.Fatalf("unexpected fc_3h_mm: %v", got.Fc3hMM)
+	}
+	if got.Fc6hMM != nil || got.Obs6hMM != nil || got.Peak6hMM != nil {
+		t.Fatalf("expected 6h fields to be nil for legacy parquet, got fc6=%v obs6=%v peak6=%v", got.Fc6hMM, got.Obs6hMM, got.Peak6hMM)
 	}
 }
